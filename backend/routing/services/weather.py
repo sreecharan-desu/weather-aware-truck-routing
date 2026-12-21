@@ -7,8 +7,9 @@ import logging
 import math
 import os
 import time
-from datetime import datetime, timezone
-from typing import Any, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -123,7 +124,7 @@ def fetch_hourly_weather(
 
             # Open-Meteo returns a list when multiple locations, else a single object
             entries = payload if isinstance(payload, list) else [payload]
-            for coord, entry in zip(batch, entries):
+            for coord, entry in zip(batch, entries, strict=False):
                 hourly = entry.get("hourly") or {}
                 times = hourly.get("time") or []
                 wind_ms = hourly.get("wind_speed_10m") or []
@@ -159,16 +160,16 @@ def weather_at_eta(
         return {"wind_mph": 0.0, "rain_in_hr": 0.0, "snow_in_hr": 0.0}
 
     if eta.tzinfo is None:
-        eta = eta.replace(tzinfo=timezone.utc)
+        eta = eta.replace(tzinfo=UTC)
     else:
-        eta = eta.astimezone(timezone.utc)
+        eta = eta.astimezone(UTC)
 
     best_i = 0
     best_delta = float("inf")
     for i, t in enumerate(times):
         # Open-Meteo times are "YYYY-MM-DDTHH:MM" without Z
         try:
-            ts = datetime.fromisoformat(t).replace(tzinfo=timezone.utc)
+            ts = datetime.fromisoformat(t).replace(tzinfo=UTC)
         except ValueError:
             continue
         delta = abs((ts - eta).total_seconds())

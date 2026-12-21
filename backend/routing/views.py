@@ -1,4 +1,5 @@
 import logging
+import math
 
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -24,15 +25,17 @@ def geocode_view(request):
         result = geocode(q)
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
-    except Exception as exc:  # noqa: BLE001
+    except Exception:
         logger.exception("Geocode failed")
-        return Response({"detail": f"Geocoding error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"detail": "Geocoding service unavailable."}, status=status.HTTP_502_BAD_GATEWAY)
     return Response(result)
 
 
 @api_view(["POST"])
 def plan_view(request):
-    data = request.data or {}
+    data = request.data
+    if not isinstance(data, dict):
+        return Response({"detail": "Request body must be a JSON object."}, status=status.HTTP_400_BAD_REQUEST)
     origin = str(data.get("origin", "")).strip()
     destination = str(data.get("destination", "")).strip()
     departure = str(data.get("departure", "")).strip()
@@ -59,6 +62,8 @@ def plan_view(request):
             {"detail": "load_lb must be a number and sample_interval_miles must be an integer."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    if not math.isfinite(load_val):
+        return Response({"detail": "load_lb must be a finite number."}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
         result = plan_trip(
@@ -70,8 +75,11 @@ def plan_view(request):
         )
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as exc:  # noqa: BLE001
+    except Exception:
         logger.exception("Plan failed")
-        return Response({"detail": f"Planning error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {"detail": "Planning failed: upstream routing or weather service error."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
 
     return Response(result)

@@ -15,7 +15,10 @@ from .fixtures import geocode_fixture
 logger = logging.getLogger(__name__)
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "WeatherAwareTruckRouting/1.0 (educational assessment; contact: github.com/sreecharan-desu/weather-aware-truck-routing)"
+USER_AGENT = (
+    "WeatherAwareTruckRouting/1.0 "
+    "(+https://github.com/sreecharan-desu/weather-aware-truck-routing)"
+)
 
 # Nominatim usage policy: max ~1 req/sec
 _LAST_REQUEST_AT = 0.0

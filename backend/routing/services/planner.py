@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .geocoding import geocode
 from .geo import sample_along_route
+from .geocoding import geocode
 from .osrm import get_three_routes
 from .risk import classify_checkpoint, recommend_routes, summarize_route_risk
 from .weather import build_corridor_heatmap, fetch_hourly_weather, weather_at_eta
@@ -24,8 +25,8 @@ def _parse_departure(value: str) -> datetime:
         raw = raw[:-1] + "+00:00"
     dt = datetime.fromisoformat(raw)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def plan_trip(
@@ -37,8 +38,8 @@ def plan_trip(
 ) -> dict[str, Any]:
     if sample_interval_miles not in (10, 25, 50):
         raise ValueError("sample_interval_miles must be 10, 25, or 50")
-    if load_lb < 0:
-        raise ValueError("load_lb must be non-negative")
+    if not math.isfinite(load_lb) or load_lb < 0:
+        raise ValueError("load_lb must be a non-negative finite number")
 
     departure = _parse_departure(departure_iso)
     origin = geocode(origin_query)

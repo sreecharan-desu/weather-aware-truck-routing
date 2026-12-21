@@ -6,7 +6,7 @@ Enabled with USE_DEMO_FIXTURES=true. Production/default uses live free APIs.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 
@@ -95,7 +95,7 @@ def demo_weather_series(
     Tuned so a Dallas→Denver western bulge hits High/Severe wind under a 35k lb load,
     while the more direct / eastern options stay milder — recommendation is weather-led.
     """
-    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     times = [(now + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00") for h in range(forecast_hours)]
 
     # lon -96 (Dallas) → 0; lon -102 (Amarillo-ish) → 1; lon -105 (Denver) → 1.5

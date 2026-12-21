@@ -5,9 +5,9 @@ Thresholds and load rules follow the assessment specification exactly.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Iterable, Sequence
 
 
 class RiskLevel(IntEnum):

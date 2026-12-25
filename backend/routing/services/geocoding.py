@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = (
     "WeatherAwareTruckRouting/1.0 "
-    "(+https://github.com/sreecharan-desu/weather-aware-truck-routing)"
+    "(+https://github.com/sreecharan-desu/mango)"
 )
 
 # Nominatim usage policy: max ~1 req/sec

@@ -22,7 +22,6 @@ if not SECRET_KEY:
 _DEFAULT_HOSTS = (
     "localhost",
     "127.0.0.1",
-    ".onrender.com",
     ".vercel.app",
     "truck-routing-api.vercel.app",
     "wx-truck-routing-api.vercel.app",

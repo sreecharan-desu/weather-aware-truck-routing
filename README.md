@@ -121,8 +121,7 @@ Frontend: `VITE_API_URL` is the API origin without a trailing slash.
 
 ## Deployment
 
-- **Vercel (current):** `backend/` and `frontend/` are separate projects. The backend entrypoint is `backend/api/index.py` (WSGI app) with rewrites in `backend/vercel.json`; set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=false` in the project environment.
-- **Render:** `render.yaml` defines a web service running gunicorn from `backend/` with a generated secret key. Set `CORS_ALLOWED_ORIGINS` to your frontend origin.
+Both apps run on Vercel: `backend/` and `frontend/` are separate projects. The backend entrypoint is `backend/api/index.py` (WSGI app) with rewrites in `backend/vercel.json`; set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=false` in the project environment.
 
 Public Nominatim and OSRM are demo-grade services with usage limits (Nominatim requests are throttled to about one per second here). For real traffic, point the code at your own instances or a commercial provider.
 

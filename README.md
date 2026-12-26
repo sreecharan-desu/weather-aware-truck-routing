@@ -5,7 +5,7 @@
 
 A route planner for trucks that compares up to three driving routes between two places by forecast weather along the way, adjusted for the weight of the load. It returns a ranked recommendation, per-checkpoint risk, and a 48-hour risk heatmap for the corridor.
 
-**Live:** [wx-truck-routing.vercel.app](https://wx-truck-routing.vercel.app) · **API:** [wx-truck-routing-api.vercel.app](https://wx-truck-routing-api.vercel.app)
+**Live:** [wx-truck-routing.vercel.app](https://wx-truck-routing.vercel.app) · **API:** [wx-truck-routing-api.vercel.app/api/health/](https://wx-truck-routing-api.vercel.app/api/health/)
 
 ## How it works
 
@@ -44,6 +44,8 @@ Routes are ordered by fewest No Travel miles, then Severe miles, then High miles
 If Nominatim, OSRM or Open-Meteo is unreachable, the backend logs a warning and falls back to built-in Dallas/Denver fixtures (and synthetic weather) instead of failing. Set `USE_DEMO_FIXTURES=true` to use the fixtures always, with no outbound requests. The response's `meta.demo_fixtures` flag reports which mode ran. Note that the fallback weather is synthetic, so treat results as a demo whenever it is active.
 
 ## API
+
+The API host serves routes under `/api/`; its root `/` returns `404`.
 
 `GET /api/health/` → `{"status": "ok"}`
 

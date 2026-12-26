@@ -1,6 +1,6 @@
-# weather-aware-truck-routing
+# mango
 
-[![CI](https://github.com/sreecharan-desu/weather-aware-truck-routing/actions/workflows/ci.yml/badge.svg)](https://github.com/sreecharan-desu/weather-aware-truck-routing/actions/workflows/ci.yml)
+[![CI](https://github.com/sreecharan-desu/mango/actions/workflows/ci.yml/badge.svg)](https://github.com/sreecharan-desu/mango/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A route planner for trucks that compares up to three driving routes between two places by forecast weather along the way, adjusted for the weight of the load. It returns a ranked recommendation, per-checkpoint risk, and a 48-hour risk heatmap for the corridor.

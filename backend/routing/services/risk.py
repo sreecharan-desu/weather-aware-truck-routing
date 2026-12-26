@@ -116,15 +116,30 @@ def classify_checkpoint(
     }
 
 
+def unknown_checkpoint() -> dict:
+    """A checkpoint the forecast does not cover. It has no score rather than a Low one."""
+    return {
+        "wind_risk": "Unknown",
+        "rain_risk": "Unknown",
+        "snow_risk": "Unknown",
+        "risk": "Unknown",
+        "risk_score": None,
+        "wind_mph": None,
+        "rain_in_hr": None,
+        "snow_in_hr": None,
+    }
+
+
 @dataclass(frozen=True)
 class RouteRiskSummary:
     route_id: str
     severe_miles: float
     high_miles: float
     no_travel_miles: float
-    average_risk: float
+    average_risk: float | None
     duration_seconds: float
     checkpoint_count: int
+    unknown_miles: float = 0.0
 
 
 def summarize_route_risk(
@@ -133,32 +148,21 @@ def summarize_route_risk(
     duration_seconds: float,
     sample_interval_miles: float,
 ) -> RouteRiskSummary:
-    """Aggregate checkpoint risks into mile-weighted summary stats.
-
-    Each checkpoint represents up to ``sample_interval_miles`` of the route
-    (the last segment may be shorter; we still attribute the interval for
-    comparison fairness across equally sampled routes).
-    """
-    if not checkpoints:
-        return RouteRiskSummary(
-            route_id=route_id,
-            severe_miles=0.0,
-            high_miles=0.0,
-            no_travel_miles=0.0,
-            average_risk=0.0,
-            duration_seconds=duration_seconds,
-            checkpoint_count=0,
-        )
-
-    severe = 0.0
-    high = 0.0
-    no_travel = 0.0
-    score_sum = 0.0
+    """Aggregate checkpoint risks into mile-weighted summary stats."""
+    severe = high = no_travel = unknown = 0.0
+    weighted = known_miles = 0.0
+    scores: list[int] = []
 
     for cp in checkpoints:
-        score = int(cp.get("risk_score", RiskLevel.LOW))
         miles = float(cp.get("segment_miles", sample_interval_miles))
-        score_sum += score
+        score = cp.get("risk_score")
+        if score is None:
+            # A zero-length final checkpoint still means part of the forecast is missing.
+            unknown += max(miles, 0.01)
+            continue
+        scores.append(int(score))
+        weighted += int(score) * miles
+        known_miles += miles
         if score >= RiskLevel.NO_TRAVEL:
             no_travel += miles
         elif score >= RiskLevel.SEVERE:
@@ -166,19 +170,28 @@ def summarize_route_risk(
         elif score >= RiskLevel.HIGH:
             high += miles
 
+    if known_miles > 0:
+        average = round(weighted / known_miles, 4)
+    else:
+        # Zero-length route: there is nothing to weight by.
+        average = round(sum(scores) / len(scores), 4) if scores else None
+
     return RouteRiskSummary(
         route_id=route_id,
         severe_miles=round(severe, 2),
         high_miles=round(high, 2),
         no_travel_miles=round(no_travel, 2),
-        average_risk=round(score_sum / len(checkpoints), 4),
+        average_risk=average,
         duration_seconds=duration_seconds,
         checkpoint_count=len(checkpoints),
+        unknown_miles=round(unknown, 2),
     )
 
 
 def recommend_routes(summaries: Iterable[RouteRiskSummary]) -> list[str]:
     """Order routes by the assessment preference:
+
+    Routes with any unforecast miles sort after fully forecast ones.
 
     1. Fewest Severe miles (No Travel counted as worse — sorted first)
     2. Fewest High miles
@@ -190,10 +203,11 @@ def recommend_routes(summaries: Iterable[RouteRiskSummary]) -> list[str]:
     ordered = sorted(
         summaries,
         key=lambda s: (
+            s.unknown_miles,
             s.no_travel_miles,
             s.severe_miles,
             s.high_miles,
-            s.average_risk,
+            s.average_risk if s.average_risk is not None else float("inf"),
             s.duration_seconds,
         ),
     )

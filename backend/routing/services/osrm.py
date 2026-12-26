@@ -124,11 +124,8 @@ def get_three_routes(
     if _demo_mode():
         return demo_routes()
 
-    try:
-        routes = _fetch_routes([origin, destination], alternatives=True)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("OSRM failed (%s); using demo corridor fixtures", exc)
-        return demo_routes()
+    # A failure here propagates: substituting fixture routes would show roads unrelated to the request.
+    routes = _fetch_routes([origin, destination], alternatives=True)
 
     unique: list[dict[str, Any]] = []
     for r in routes:

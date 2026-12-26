@@ -118,7 +118,7 @@ def sample_along_route(
     if samples:
         remaining = max(total - samples[-1]["distance_miles"], 0.0)
         if remaining < interval_miles:
-            samples[-1]["segment_miles"] = round(remaining, 3) if remaining > 0 else interval_miles
+            samples[-1]["segment_miles"] = round(remaining, 3)
 
     return samples
 

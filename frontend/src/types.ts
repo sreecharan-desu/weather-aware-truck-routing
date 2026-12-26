@@ -1,4 +1,4 @@
-export type RiskLabel = "Low" | "Moderate" | "High" | "Severe" | "No Travel";
+export type RiskLabel = "Low" | "Moderate" | "High" | "Severe" | "No Travel" | "Unknown";
 
 export interface Checkpoint {
   lat: number;
@@ -10,17 +10,18 @@ export interface Checkpoint {
   rain_risk: RiskLabel;
   snow_risk: RiskLabel;
   risk: RiskLabel;
-  risk_score: number;
-  wind_mph: number;
-  rain_in_hr: number;
-  snow_in_hr: number;
+  risk_score: number | null;
+  wind_mph: number | null;
+  rain_in_hr: number | null;
+  snow_in_hr: number | null;
 }
 
 export interface RouteSummary {
   severe_miles: number;
   high_miles: number;
   no_travel_miles: number;
-  average_risk: number;
+  average_risk: number | null;
+  unknown_miles: number;
   duration_seconds: number;
   risk_counts: Record<string, number>;
   checkpoint_count: number;
@@ -42,7 +43,7 @@ export interface HeatmapData {
   points: { lat: number; lon: number }[];
   hours: number;
   times: string[];
-  scores_by_hour: number[][];
+  scores_by_hour: (number | null)[][];
 }
 
 export interface PlanResponse {
@@ -58,6 +59,7 @@ export interface PlanResponse {
     rationale: string;
   };
   heatmap: HeatmapData;
+  meta: { demo_fixtures: boolean; note: string };
 }
 
 export interface PlanRequest {

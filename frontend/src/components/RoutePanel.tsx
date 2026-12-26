@@ -33,6 +33,11 @@ export function RoutePanel({ data, selectedId, onSelect }: Props) {
 
   return (
     <div className="route-panel">
+      {data.meta.demo_fixtures && (
+        <div className="error" role="status">
+          {data.meta.note} Not real conditions.
+        </div>
+      )}
       <div className="recommend-banner">
         <span className="eyebrow">Recommended</span>
         <strong>{byId[best ?? ""]?.label ?? "—"}</strong>
@@ -64,7 +69,7 @@ export function RoutePanel({ data, selectedId, onSelect }: Props) {
                 <div className="route-metrics">
                   <span>{route.distance_miles.toFixed(0)} mi</span>
                   <span>{formatDuration(route.duration_seconds)}</span>
-                  <span>avg risk {route.summary.average_risk.toFixed(2)}</span>
+                  <span>avg risk {route.summary.average_risk?.toFixed(2) ?? "unknown"}</span>
                 </div>
                 <div className="risk-pills">
                   <span style={{ color: RISK_COLORS.Severe }}>
@@ -76,6 +81,11 @@ export function RoutePanel({ data, selectedId, onSelect }: Props) {
                   {route.summary.no_travel_miles > 0 && (
                     <span style={{ color: RISK_COLORS["No Travel"] }}>
                       No Travel {route.summary.no_travel_miles.toFixed(0)} mi
+                    </span>
+                  )}
+                  {route.summary.unknown_miles > 0 && (
+                    <span style={{ color: RISK_COLORS.Unknown }}>
+                      No forecast {route.summary.unknown_miles.toFixed(0)} mi
                     </span>
                   )}
                 </div>
@@ -99,8 +109,9 @@ export function RoutePanel({ data, selectedId, onSelect }: Props) {
                 </span>
                 <span>{formatEta(cp.eta)}</span>
                 <span className="wx">
-                  {cp.wind_mph.toFixed(0)} mph · rain {cp.rain_in_hr.toFixed(2)} · snow{" "}
-                  {cp.snow_in_hr.toFixed(2)}
+                  {cp.wind_mph == null
+                    ? "no forecast"
+                    : `${cp.wind_mph.toFixed(0)} mph · rain ${cp.rain_in_hr?.toFixed(2)} · snow ${cp.snow_in_hr?.toFixed(2)}`}
                 </span>
               </div>
             ))}

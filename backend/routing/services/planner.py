@@ -10,7 +10,12 @@ from typing import Any
 from .geo import sample_along_route
 from .geocoding import geocode
 from .osrm import get_three_routes
-from .risk import classify_checkpoint, recommend_routes, summarize_route_risk
+from .risk import (
+    classify_checkpoint,
+    recommend_routes,
+    summarize_route_risk,
+    unknown_checkpoint,
+)
 from .weather import build_corridor_heatmap, fetch_hourly_weather, weather_at_eta
 
 
@@ -75,11 +80,10 @@ def plan_trip(
             key = (round(sample["lat"], 2), round(sample["lon"], 2))
             series = weather_map.get(key) or {}
             wx = weather_at_eta(series, eta)
-            classified = classify_checkpoint(
-                wx["wind_mph"],
-                wx["rain_in_hr"],
-                wx["snow_in_hr"],
-                load_lb,
+            classified = (
+                unknown_checkpoint()
+                if wx is None
+                else classify_checkpoint(wx["wind_mph"], wx["rain_in_hr"], wx["snow_in_hr"], load_lb)
             )
             checkpoints.append(
                 {
@@ -101,7 +105,7 @@ def plan_trip(
         summaries.append(summary)
 
         # Risk color counts for UI summary
-        counts = {"Low": 0, "Moderate": 0, "High": 0, "Severe": 0, "No Travel": 0}
+        counts = {"Low": 0, "Moderate": 0, "High": 0, "Severe": 0, "No Travel": 0, "Unknown": 0}
         for cp in checkpoints:
             counts[cp["risk"]] = counts.get(cp["risk"], 0) + 1
 
@@ -114,6 +118,7 @@ def plan_trip(
                     "high_miles": summary.high_miles,
                     "no_travel_miles": summary.no_travel_miles,
                     "average_risk": summary.average_risk,
+                    "unknown_miles": summary.unknown_miles,
                     "duration_seconds": summary.duration_seconds,
                     "risk_counts": counts,
                     "checkpoint_count": summary.checkpoint_count,
@@ -122,7 +127,15 @@ def plan_trip(
         )
 
     order = recommend_routes(summaries)
-    recommended_id = order[0] if order else None
+    # Never recommend a route whose weather is partly unknown.
+    complete = {s.route_id for s in summaries if s.unknown_miles == 0}
+    recommended_id = order[0] if order and order[0] in complete else None
+    rationale = (
+        "Ordered by fewest No-Travel miles, then fewest Severe miles, "
+        "then fewest High miles, then lowest average risk, then shortest time."
+        if recommended_id
+        else "No route is recommended: the 48-hour forecast does not cover any of them completely."
+    )
 
     # Corridor heatmap: merge all route polylines (downsampled in builder)
     corridor_coords: list[tuple[float, float]] = []
@@ -143,18 +156,15 @@ def plan_trip(
         "recommendation": {
             "best_route_id": recommended_id,
             "order": order,
-            "rationale": (
-                "Ordered by fewest No-Travel miles, then fewest Severe miles, "
-                "then fewest High miles, then lowest average risk, then shortest time."
-            ),
+            "rationale": rationale,
         },
         "heatmap": heatmap,
         "meta": {
             "demo_fixtures": _demo_mode(),
             "note": (
-                "Using offline Dallas/Denver fixtures (USE_DEMO_FIXTURES)."
+                "Demo data: fixed Dallas/Denver routes and synthetic weather (USE_DEMO_FIXTURES)."
                 if _demo_mode()
-                else "Live Nominatim + OSRM + Open-Meteo (auto-falls back to fixtures if unreachable)."
+                else "Live Nominatim + OSRM + Open-Meteo."
             ),
         },
     }

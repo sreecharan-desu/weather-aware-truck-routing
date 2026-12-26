@@ -39,9 +39,13 @@ Load rules: wind ≥ 55 mph is No Travel for any load; 45–54 mph with a load o
 
 Routes are ordered by fewest No Travel miles, then Severe miles, then High miles, then lowest average risk, then shortest duration.
 
-### Fallbacks
+### Missing data and failures
 
-If Nominatim, OSRM or Open-Meteo is unreachable, the backend logs a warning and falls back to built-in Dallas/Denver fixtures (and synthetic weather) instead of failing. Set `USE_DEMO_FIXTURES=true` to use the fixtures always, with no outbound requests. The response's `meta.demo_fixtures` flag reports which mode ran. Note that the fallback weather is synthetic, so treat results as a demo whenever it is active.
+A request fails with `502` if Nominatim, OSRM or Open-Meteo is unreachable. Nothing is substituted. A checkpoint the 48-hour forecast does not cover, or where the forecast has a gap, is reported as `Unknown`, and a route with unknown miles is never recommended.
+
+`USE_DEMO_FIXTURES=true` runs offline with fixed Dallas/Denver routes and synthetic weather. The response sets `meta.demo_fixtures` and the web app labels it as demo data.
+
+This is a demonstration project. Do not use it for real driving decisions.
 
 ## API
 

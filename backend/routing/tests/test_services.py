@@ -5,9 +5,13 @@ from datetime import UTC, datetime
 import pytest
 
 from routing.services import geocoding, osrm, weather
-from routing.services.geo import sample_along_route
+from routing.services.geo import path_length_miles, sample_along_route
 from routing.services.planner import _parse_departure
-from routing.services.risk import RouteRiskSummary, recommend_routes
+from routing.services.risk import (
+    RouteRiskSummary,
+    recommend_routes,
+    summarize_route_risk,
+)
 
 from .conftest import FakeResponse, fake_http_client
 
@@ -35,12 +39,11 @@ def test_geocode_no_results_raises(monkeypatch):
         geocoding.geocode("zzzz")
 
 
-def test_geocode_falls_back_to_fixture_when_upstream_down(monkeypatch):
+def test_geocode_upstream_failure_is_not_replaced_by_a_fixture(monkeypatch):
     monkeypatch.setattr(geocoding.httpx, "Client", fake_http_client(lambda *_: FakeResponse({}, 503)))
     monkeypatch.setattr(geocoding, "_throttle", lambda: None)
-    assert geocoding.geocode("Dallas")["lat"] == pytest.approx(32.7767)
     with pytest.raises(RuntimeError):
-        geocoding.geocode("Somewhere Else")
+        geocoding.geocode("Dallas")
 
 
 def _open_meteo_entry(wind_ms, precip_mm, snow_cm, hours=3):
@@ -74,10 +77,21 @@ def test_weather_converts_units_and_batches(monkeypatch):
     assert series["snow_in_hr"][0] == pytest.approx(1.0)
 
 
-def test_weather_falls_back_when_upstream_fails(monkeypatch):
+def test_weather_upstream_failure_is_not_replaced_by_synthetic_data(monkeypatch):
     monkeypatch.setattr(weather.httpx, "Client", fake_http_client(lambda *_: FakeResponse({}, 500)))
-    result = weather.fetch_hourly_weather([(35.0, -100.0)], forecast_hours=6)
-    assert len(result[(35.0, -100.0)]["times"]) == 6
+    with pytest.raises(RuntimeError):
+        weather.fetch_hourly_weather([(35.0, -100.0)], forecast_hours=6)
+
+
+def test_missing_values_are_unknown_not_calm(monkeypatch):
+    entry = _open_meteo_entry(10.0, 0.0, 0.0)
+    entry["hourly"]["wind_speed_10m"][1] = None
+    monkeypatch.setattr(weather.httpx, "Client", fake_http_client(lambda *_: FakeResponse(entry)))
+    series = weather.fetch_hourly_weather([(35.0, -100.0)], forecast_hours=3)[(35.0, -100.0)]
+    assert weather.weather_at_eta(series, datetime(2030, 1, 15, 1, tzinfo=UTC)) is None
+    assert weather.weather_at_eta(series, datetime(2030, 1, 15, 0, tzinfo=UTC)) is not None
+    # Far outside the forecast window.
+    assert weather.weather_at_eta(series, datetime(2030, 1, 18, tzinfo=UTC)) is None
 
 
 def test_weather_at_eta_picks_nearest_hour():
@@ -89,13 +103,13 @@ def test_weather_at_eta_picks_nearest_hour():
     }
     eta = datetime(2030, 1, 15, 1, 40, tzinfo=UTC)
     assert weather.weather_at_eta(series, eta)["wind_mph"] == 3.0
-    assert weather.weather_at_eta({}, eta)["wind_mph"] == 0.0
+    assert weather.weather_at_eta({}, eta) is None
 
 
-def test_osrm_failure_uses_demo_routes(monkeypatch):
+def test_osrm_failure_does_not_return_demo_routes(monkeypatch):
     monkeypatch.setattr(osrm.httpx, "Client", fake_http_client(lambda *_: FakeResponse({}, 500)))
-    routes = osrm.get_three_routes((32.78, -96.8), (39.74, -104.99))
-    assert [r["id"] for r in routes] == ["route_1", "route_2", "route_3"]
+    with pytest.raises(RuntimeError):
+        osrm.get_three_routes((32.78, -96.8), (39.74, -104.99))
 
 
 def test_osrm_returns_distinct_alternatives(monkeypatch):
@@ -137,3 +151,22 @@ def test_recommend_prefers_fewer_no_travel_miles():
         [summary("a", 25, 0, 0.1, 100), summary("b", 0, 50, 2.0, 900), summary("c", 0, 25, 3.0, 50)]
     )
     assert order == ["c", "b", "a"]
+
+
+@pytest.mark.parametrize("end_lat", [33.0, 33.5, 32.1])
+def test_segment_miles_add_up_to_route_length(end_lat):
+    coords = [(32.0, -97.0), (end_lat, -97.0)]
+    samples = sample_along_route(coords, 10)
+    assert sum(s["segment_miles"] for s in samples) == pytest.approx(path_length_miles(coords), abs=0.01)
+
+
+def test_average_risk_is_weighted_by_distance():
+    checkpoints = [{"risk_score": 4, "segment_miles": 1.0}, {"risk_score": 0, "segment_miles": 99.0}]
+    assert summarize_route_risk("a", checkpoints, 100, 25).average_risk == pytest.approx(0.04)
+
+
+def test_unforecast_route_ranks_after_a_forecast_one():
+    unknown = summarize_route_risk("u", [{"risk_score": None, "segment_miles": 25}], 100, 25)
+    stormy = summarize_route_risk("s", [{"risk_score": 4, "segment_miles": 25}], 900, 25)
+    assert unknown.average_risk is None and unknown.unknown_miles == 25
+    assert recommend_routes([unknown, stormy]) == ["s", "u"]

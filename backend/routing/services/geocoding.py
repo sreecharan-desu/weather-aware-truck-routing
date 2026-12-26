@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import time
 from functools import lru_cache
@@ -11,8 +10,6 @@ from typing import Any
 import httpx
 
 from .fixtures import geocode_fixture
-
-logger = logging.getLogger(__name__)
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = (
@@ -62,17 +59,10 @@ def geocode(query: str) -> dict[str, Any]:
     }
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 
-    try:
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.get(NOMINATIM_URL, params=params, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Nominatim failed (%s); trying demo fixture fallback", exc)
-        hit = geocode_fixture(q)
-        if hit:
-            return hit
-        raise
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.get(NOMINATIM_URL, params=params, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
 
     if not data:
         raise ValueError(f"Could not geocode: {query}")

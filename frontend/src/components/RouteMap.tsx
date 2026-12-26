@@ -22,7 +22,7 @@ function hexToRgba(hex: string, alpha: number): string {
 class HeatCanvasOverlay extends L.Layer {
   private canvas: HTMLCanvasElement | null = null;
   private points: HeatmapData["points"] = [];
-  private scores: number[] = [];
+  private scores: (number | null)[] = [];
 
   onAdd(map: L.Map): this {
     this.canvas = document.createElement("canvas");
@@ -46,7 +46,7 @@ class HeatCanvasOverlay extends L.Layer {
     return this;
   }
 
-  setData(points: HeatmapData["points"], scores: number[]) {
+  setData(points: HeatmapData["points"], scores: (number | null)[]) {
     this.points = points;
     this.scores = scores;
     this.reset();
@@ -79,7 +79,8 @@ class HeatCanvasOverlay extends L.Layer {
 
     for (let i = 0; i < this.points.length; i++) {
       const p = this.points[i];
-      const score = this.scores[i] ?? 0;
+      const score = this.scores[i];
+      if (score == null) continue; // no forecast: draw nothing rather than "Low"
       const pt = map.latLngToContainerPoint([p.lat, p.lon]);
       const color = RISK_SCORE_COLORS[Math.min(score, RISK_SCORE_COLORS.length - 1)];
       const grad = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, radius);
@@ -156,7 +157,9 @@ export function RouteMap({ data, selectedId, hourIndex, showHeatmap }: Props) {
           `<strong>${route.label}</strong><br/>` +
             `${cp.distance_miles.toFixed(0)} mi · <b>${cp.risk}</b><br/>` +
             `ETA ${new Date(cp.eta).toLocaleString()}<br/>` +
-            `Wind ${cp.wind_mph} mph · Rain ${cp.rain_in_hr} in/hr · Snow ${cp.snow_in_hr} in/hr`,
+            (cp.wind_mph == null
+              ? "No forecast for this time"
+              : `Wind ${cp.wind_mph} mph · Rain ${cp.rain_in_hr} in/hr · Snow ${cp.snow_in_hr} in/hr`),
         );
         marker.addTo(layer);
       });

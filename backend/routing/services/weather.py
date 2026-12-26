@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import math
 import os
 import time
@@ -14,8 +13,6 @@ from typing import Any
 import httpx
 
 from .fixtures import demo_weather_series
-
-logger = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 USER_AGENT = "WeatherAwareTruckRouting/1.0 (educational assessment)"
@@ -55,6 +52,16 @@ def _ms_to_mph(ms: float) -> float:
 
 def _mm_to_inches(mm: float) -> float:
     return mm / 25.4
+
+
+def _cm_to_inches(cm: float) -> float:
+    return cm / 2.54
+
+
+def _convert(values: list | None, n: int, unit) -> list[float | None]:
+    """Convert to ``n`` samples. A missing value stays ``None``; it is not calm weather."""
+    values = values or []
+    return [unit(float(values[i])) if i < len(values) and values[i] is not None else None for i in range(n)]
 
 
 def _round_coord(lat: float, lon: float, decimals: int = 2) -> tuple[float, float]:
@@ -105,68 +112,54 @@ def fetch_hourly_weather(
     result: dict[tuple[float, float], dict[str, Any]] = {}
     headers = {"User-Agent": USER_AGENT}
 
-    try:
-        for batch in _chunk(unique, _MAX_COORDS_PER_REQUEST):
-            lats = ",".join(str(c[0]) for c in batch)
-            lons = ",".join(str(c[1]) for c in batch)
-            params = {
-                "latitude": lats,
-                "longitude": lons,
-                "hourly": "wind_speed_10m,precipitation,snowfall",
-                "wind_speed_unit": "ms",
-                "forecast_hours": str(min(max(forecast_hours, 1), 48)),
-                "timezone": "UTC",
+    # Request failures propagate. Synthetic weather is only used when demo mode is asked for.
+    for batch in _chunk(unique, _MAX_COORDS_PER_REQUEST):
+        lats = ",".join(str(c[0]) for c in batch)
+        lons = ",".join(str(c[1]) for c in batch)
+        params = {
+            "latitude": lats,
+            "longitude": lons,
+            "hourly": "wind_speed_10m,precipitation,snowfall",
+            "wind_speed_unit": "ms",
+            "forecast_hours": str(min(max(forecast_hours, 1), 48)),
+            "timezone": "UTC",
+        }
+        with httpx.Client(timeout=60.0) as client:
+            resp = client.get(OPEN_METEO_URL, params=params, headers=headers)
+            resp.raise_for_status()
+            payload = resp.json()
+
+        # Open-Meteo returns a list when multiple locations, else a single object
+        entries = payload if isinstance(payload, list) else [payload]
+        for coord, entry in zip(batch, entries, strict=False):
+            hourly = entry.get("hourly") or {}
+            times = (hourly.get("time") or [])[:forecast_hours]
+            n = len(times)
+            result[coord] = {
+                "times": times,
+                "wind_mph": _convert(hourly.get("wind_speed_10m"), n, _ms_to_mph),
+                "rain_in_hr": _convert(hourly.get("precipitation"), n, _mm_to_inches),
+                "snow_in_hr": _convert(hourly.get("snowfall"), n, _cm_to_inches),
             }
-            with httpx.Client(timeout=60.0) as client:
-                resp = client.get(OPEN_METEO_URL, params=params, headers=headers)
-                resp.raise_for_status()
-                payload = resp.json()
-
-            # Open-Meteo returns a list when multiple locations, else a single object
-            entries = payload if isinstance(payload, list) else [payload]
-            for coord, entry in zip(batch, entries, strict=False):
-                hourly = entry.get("hourly") or {}
-                times = hourly.get("time") or []
-                wind_ms = hourly.get("wind_speed_10m") or []
-                precip_mm = hourly.get("precipitation") or []
-                snow_cm = hourly.get("snowfall") or []
-
-                n = min(len(times), forecast_hours)
-                wind_mph = [_ms_to_mph(float(wind_ms[i] or 0)) for i in range(n)]
-                rain_in = [_mm_to_inches(float(precip_mm[i] or 0)) for i in range(n)]
-                snow_in = [(float(snow_cm[i] or 0) / 2.54) for i in range(n)]
-
-                result[coord] = {
-                    "times": times[:n],
-                    "wind_mph": wind_mph,
-                    "rain_in_hr": rain_in,
-                    "snow_in_hr": snow_in,
-                }
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Open-Meteo failed (%s); using demo weather fixtures", exc)
-        result = {c: demo_weather_series(c[0], c[1], forecast_hours) for c in unique}
 
     _cache_set(cache_key, result)
     return result
 
 
-def weather_at_eta(
-    series: dict[str, Any],
-    eta: datetime,
-) -> dict[str, float]:
-    """Pick the hourly sample closest to ``eta`` (UTC-aware preferred)."""
-    times: list[str] = series.get("times") or []
-    if not times:
-        return {"wind_mph": 0.0, "rain_in_hr": 0.0, "snow_in_hr": 0.0}
+def _sample(series: dict[str, Any], i: int) -> dict[str, float] | None:
+    values = {k: series[k][i] for k in ("wind_mph", "rain_in_hr", "snow_in_hr")}
+    if any(v is None for v in values.values()):
+        return None
+    return {k: float(v) for k, v in values.items()}
 
-    if eta.tzinfo is None:
-        eta = eta.replace(tzinfo=UTC)
-    else:
-        eta = eta.astimezone(UTC)
 
-    best_i = 0
+def weather_at_eta(series: dict[str, Any], eta: datetime) -> dict[str, float] | None:
+    """The hourly forecast within an hour of ``eta``, or ``None`` when the forecast does not cover it."""
+    eta = eta.replace(tzinfo=UTC) if eta.tzinfo is None else eta.astimezone(UTC)
+
+    best_i = None
     best_delta = float("inf")
-    for i, t in enumerate(times):
+    for i, t in enumerate(series.get("times") or []):
         # Open-Meteo times are "YYYY-MM-DDTHH:MM" without Z
         try:
             ts = datetime.fromisoformat(t).replace(tzinfo=UTC)
@@ -177,23 +170,16 @@ def weather_at_eta(
             best_delta = delta
             best_i = i
 
-    return {
-        "wind_mph": float(series["wind_mph"][best_i]),
-        "rain_in_hr": float(series["rain_in_hr"][best_i]),
-        "snow_in_hr": float(series["snow_in_hr"][best_i]),
-    }
+    if best_i is None or best_delta > 3600:
+        return None
+    return _sample(series, best_i)
 
 
-def weather_at_hour_index(series: dict[str, Any], hour_index: int) -> dict[str, float]:
-    n = len(series.get("times") or [])
-    if n == 0:
-        return {"wind_mph": 0.0, "rain_in_hr": 0.0, "snow_in_hr": 0.0}
-    i = min(max(int(hour_index), 0), n - 1)
-    return {
-        "wind_mph": float(series["wind_mph"][i]),
-        "rain_in_hr": float(series["rain_in_hr"][i]),
-        "snow_in_hr": float(series["snow_in_hr"][i]),
-    }
+def weather_at_hour_index(series: dict[str, Any], hour_index: int) -> dict[str, float] | None:
+    i = int(hour_index)
+    if not 0 <= i < len(series.get("times") or []):
+        return None
+    return _sample(series, i)
 
 
 def risk_score_from_weather(wind: float, rain: float, snow: float, load_lb: float) -> int:
@@ -216,25 +202,16 @@ def build_corridor_heatmap(
 
     weather = fetch_hourly_weather(coords, forecast_hours=forecast_hours)
     points: list[dict[str, Any]] = []
-    hour_scores: list[list[int]] = [[] for _ in range(forecast_hours)]
+    hour_scores: list[list[int | None]] = [[] for _ in range(forecast_hours)]
 
     for lat, lon in coords:
-        key = _round_coord(lat, lon)
-        series = weather.get(key)
-        if not series:
-            scores = [0] * forecast_hours
-        else:
-            n = min(forecast_hours, len(series["times"]))
-            scores = []
-            for h in range(forecast_hours):
-                if h < n:
-                    w = weather_at_hour_index(series, h)
-                    scores.append(risk_score_from_weather(w["wind_mph"], w["rain_in_hr"], w["snow_in_hr"], load_lb))
-                else:
-                    scores.append(scores[-1] if scores else 0)
+        series = weather.get(_round_coord(lat, lon)) or {}
         points.append({"lat": lat, "lon": lon})
-        for h, s in enumerate(scores[:forecast_hours]):
-            hour_scores[h].append(s)
+        for h in range(forecast_hours):
+            w = weather_at_hour_index(series, h)
+            hour_scores[h].append(
+                None if w is None else risk_score_from_weather(w["wind_mph"], w["rain_in_hr"], w["snow_in_hr"], load_lb)
+            )
 
     # Align times from first available series
     times: list[str] = []

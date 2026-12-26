@@ -1,5 +1,7 @@
 """API tests: request validation, error mapping, and a full offline plan using demo fixtures."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from rest_framework.test import APIClient
 
@@ -8,7 +10,8 @@ from routing import views
 VALID = {
     "origin": "Dallas, TX",
     "destination": "Denver, CO",
-    "departure": "2030-01-15T08:00:00Z",
+    # Inside the 48-hour forecast window.
+    "departure": (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "load_lb": 35000,
 }
 
@@ -114,3 +117,11 @@ def test_heavier_load_never_lowers_risk(client, monkeypatch):
         return sum(cp["risk_score"] for r in data["routes"] for cp in r["checkpoints"])
 
     assert total_score(50000) >= total_score(10000)
+
+
+def test_departure_beyond_the_forecast_recommends_nothing(client, monkeypatch):
+    monkeypatch.setenv("USE_DEMO_FIXTURES", "true")
+    later = (datetime.now(UTC) + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data = client.post("/api/plan/", {**VALID, "departure": later}, format="json").json()
+    assert data["recommendation"]["best_route_id"] is None
+    assert all(cp["risk"] == "Unknown" for r in data["routes"] for cp in r["checkpoints"])
